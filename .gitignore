@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Node bridge
+bridge/node_modules/
+
+# Local config & secrets
+config/accounts.yaml
+config/settings.yaml
+
+# Browser sessions (contains cookies)
+profiles/
+
+# Logs & runtime
+logs/
+*.log
+data/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/

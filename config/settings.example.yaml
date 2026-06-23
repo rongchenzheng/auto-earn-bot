@@ -1,0 +1,25 @@
+# 复制为 settings.yaml 后修改
+aitoearn:
+  base_url: "https://aitoearn.cn/api"   # 中国版；国际版用 https://aitoearn.ai/api
+
+scheduler:
+  poll_interval_sec: 300                # 每 5 分钟拉一次任务
+  max_tasks_per_cycle: 3                # 每轮每个账号最多接几个任务
+
+task_filter:
+  prefer_unlimited_fans: true           # 优先接「粉丝不限」任务
+  platforms: []                         # 空=全部；可填 [douyin, xiaohongshu]
+
+ai:
+  enabled: true
+  base_url: "https://api.openai.com/v1"
+  api_key: "你的_LLM_API_Key"
+  model: "gpt-4o-mini"
+
+browser:
+  headless: false                       # 首次登录建议 false，方便扫码/验证码
+  slow_mo_ms: 100
+
+logging:
+  level: INFO
+  file: "./logs/auto-earn.log"

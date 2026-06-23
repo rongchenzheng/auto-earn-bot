@@ -1,0 +1,21 @@
+# 复制为 accounts.yaml 后填写。每个 AiToEarn 账号对应一个 API Key。
+accounts:
+  - id: douyin_01
+    enabled: true
+    platform: douyin          # douyin | xiaohongshu | bilibili
+    aitoearn_api_key: "你的_AiToEarn_API_Key"
+    browser_profile: "./profiles/douyin_01"
+    fan_count: 0
+    daily_limit: 30
+    min_interval_sec: 45
+    max_interval_sec: 120
+
+  - id: xhs_01
+    enabled: true
+    platform: xiaohongshu
+    aitoearn_api_key: "你的_AiToEarn_API_Key"
+    browser_profile: "./profiles/xhs_01"
+    fan_count: 0
+    daily_limit: 20
+    min_interval_sec: 60
+    max_interval_sec: 180
