@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Auto Earn Bot 个人面板</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Auto Earn Bot 个人面板</h1>
+      <p>本地个人使用：拉取任务、生成评论建议、人工审核与状态记录。</p>
+    </div>
+    <form class="refresh" method="post" action="/refresh">
+      <label>拉取数量 <input name="page_size" type="number" min="1" max="200" value="30" /></label>
+      <button type="submit">刷新任务</button>
+    </form>
+  </header>
+
+  <section class="notice">
+    仅建议用于人工审核辅助。请确认任务要求、平台规则、账号授权和评论内容后再手动操作。
+    队列文件：<code>{{ queue_file }}</code>
+  </section>
+
+  <section class="filters">
+    <form method="get" action="/">
+      <input name="q" placeholder="搜索标题 / 任务ID / 评论" value="{{ q }}" />
+      <select name="platform">
+        <option value="">全部平台</option>
+        {% for p in platforms %}
+          <option value="{{ p }}" {% if p == selected_platform %}selected{% endif %}>{{ p }}</option>
+        {% endfor %}
+      </select>
+      <select name="status">
+        <option value="">全部状态</option>
+        {% for s in statuses %}
+          <option value="{{ s }}" {% if s == selected_status %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit">筛选</button>
+      <a class="link-button" href="/">重置</a>
+    </form>
+    <div class="stats">显示 {{ shown }} / 总计 {{ total }}</div>
+  </section>
+
+  <main class="task-list">
+    {% if queue %}
+      {% for item in queue %}
+        <article class="card">
+          <div class="card-head">
+            <div>
+              <span class="badge">{{ item.platform or 'unknown' }}</span>
+              <span class="status">{{ item.status or '待人工审核' }}</span>
+              <span class="muted">账号：{{ item.account_id or '-' }}</span>
+            </div>
+            <div class="muted">{{ item.created_at or '' }}</div>
+          </div>
+
+          <h2>{{ item.title or '无标题' }}</h2>
+          <div class="meta">
+            <span>任务ID：<code>{{ item.task_id }}</code></span>
+            <span>动作：{{ (item.actions or []) | join(', ') }}</span>
+            <span>粉丝限制：{{ item.fan_limit if item.fan_limit is not none else '不限/未知' }}</span>
+          </div>
+
+          {% if item.suggested_comment %}
+            <div class="comment-box">
+              <div class="comment-title">AI 评论建议</div>
+              <code id="comment-{{ loop.index }}">{{ item.suggested_comment }}</code>
+              <button type="button" onclick="copyText('comment-{{ loop.index }}')">复制评论</button>
+            </div>
+          {% endif %}
+
+          <div class="actions">
+            {% if item.target_url %}
+              <a class="primary" href="{{ item.target_url }}" target="_blank" rel="noopener noreferrer">打开链接</a>
+            {% else %}
+              <span class="danger">缺少目标链接，需后台人工确认</span>
+            {% endif %}
+
+            <form method="post" action="/task/{{ item.task_id }}/status">
+              <input type="hidden" name="status" value="已处理" />
+              <button type="submit">标记已处理</button>
+            </form>
+            <form method="post" action="/task/{{ item.task_id }}/status">
+              <input type="hidden" name="status" value="跳过" />
+              <button type="submit">跳过</button>
+            </form>
+            <form method="post" action="/task/{{ item.task_id }}/status">
+              <input type="hidden" name="status" value="待人工审核" />
+              <button type="submit">待审核</button>
+            </form>
+          </div>
+
+          <form class="note-form" method="post" action="/task/{{ item.task_id }}/note">
+            <textarea name="note" placeholder="备注">{{ item.note or '' }}</textarea>
+            <button type="submit">保存备注</button>
+          </form>
+        </article>
+      {% endfor %}
+    {% else %}
+      <div class="empty">
+        还没有任务。点击右上角「刷新任务」，或先在命令行运行：
+        <code>python -m src.main --review</code>
+      </div>
+    {% endif %}
+  </main>
+
+  <script>
+    async function copyText(id) {
+      const text = document.getElementById(id)?.innerText || '';
+      await navigator.clipboard.writeText(text);
+      alert('已复制');
+    }
+  </script>
+</body>
+</html>

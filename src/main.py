@@ -28,15 +28,20 @@ def setup_logging(settings: dict) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Auto Earn Bot - 多账号任务自动调度")
-    parser.add_argument("--once", action="store_true", help="只执行一轮，不循环")
+    parser = argparse.ArgumentParser(description="Auto Earn Bot - 多账号任务助手")
+    parser.add_argument("--once", action="store_true", help="自动执行模式：只执行一轮，不循环")
+    parser.add_argument("--review", action="store_true", help="半自动模式：只生成任务审核队列，不接单、不发布")
+    parser.add_argument("--page-size", type=int, default=30, help="--review 模式下每个 API Key 拉取的任务数")
+    parser.add_argument("--output-dir", default="./data", help="--review 模式下队列输出目录")
     args = parser.parse_args()
 
     settings = load_settings()
     setup_logging(settings)
     scheduler = TaskScheduler(settings)
 
-    if args.once:
+    if args.review:
+        scheduler.collect_review_queue(page_size=args.page_size, output_dir=args.output_dir)
+    elif args.once:
         scheduler.run_once()
     else:
         scheduler.run_forever()
