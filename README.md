@@ -1,247 +1,63 @@
 # Auto Earn Bot
 
-多账号 AiToEarn 任务助手（自用）。
+个人使用的 AiToEarn 任务审核工具。Python 调度器通过 Node MCP 桥拉取市场任务和详情，按平台、账号和粉丝条件筛选，生成本地队列和评论建议。人工确认任务、账号、链接和平台规则后再决定是否操作。
 
-> 推荐使用 **半自动人工审核模式**：拉取任务、生成 AI 评论建议和审核看板，由人工确认后再操作。  
-> 不建议使用自动批量接单/自动评论/自动互动方式，可能违反小红书、Bilibili、抖音等平台规则，并带来封号、资金冻结或合规风险。
+**生成审核队列请显式使用 `--review`。** 省略参数会启动持续自动调度，`--once` 也可能真实接单。两者都不适合作为安装后的试运行。
 
-## 当前能力
+## 选择入口
 
-- 通过 **AiToEarn 官方 MCP API** 拉取任务市场和任务详情
-- 根据账号平台、粉丝限制等条件过滤任务
-- 通过 **大模型 API** 生成简短评论建议
-- 生成本地人工审核队列：
-  - `data/task_queue.json`
-  - `data/task_queue.html`
-- 保留原自动执行原型：Playwright 尝试点赞/评论/收藏/关注
+| 目的 | 命令 | 影响 |
+| --- | --- | --- |
+| 查看帮助 | `python -m src.main --help` | 不拉取任务 |
+| 生成审核队列 | `python -m src.main --review` | 联网读取市场与详情，按配置调用评论模型，重写输出文件。不会接单或发布 |
+| 查看队列、标记状态、保存备注 | `python -m src.web_app` | 仅监听 [127.0.0.1:8000](http://127.0.0.1:8000)。打开页面读取本地 JSON，点击「刷新任务」才重新拉取 |
 
-## 推荐工作流：半自动人工审核模式
+## 首次配置
 
-```text
-AiToEarn 拉任务
-      ↓
-过滤平台/粉丝限制
-      ↓
-AI 生成评论建议
-      ↓
-生成 HTML 审核看板
-      ↓
-人工打开链接、确认任务要求、手动执行/提交
-```
-
-该模式不会自动接单、不会自动发布评论、不会自动提现。
-
-## 架构
-
-```text
-Python 调度器 ──► Node MCP Bridge ──► AiToEarn API
-      │
-      ├──► AI 评论生成
-      ├──► JSON 任务队列
-      └──► HTML 人工审核看板
-```
-
-自动执行原型额外使用：
-
-```text
-Python 调度器 ──► Playwright（各账号独立 browser profile）
-```
-
-## 快速开始
-
-### 1. 安装依赖
+在仓库根目录使用 Python 3.10+、Node.js 和 npm。已有环境可直接激活。下列命令保留已存在的私有配置。
 
 ```bash
-cd auto-earn-bot
-
-# Python
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-playwright install chromium
-
-# Node MCP 桥接
-cd bridge && npm install && cd ..
+python -m pip install -r requirements.txt
+npm --prefix bridge ci
+cp -n config/accounts.example.yaml config/accounts.yaml
+cp -n config/settings.example.yaml config/settings.yaml
 ```
 
-### 2. 配置文件
+- [账号模板](config/accounts.example.yaml)的 `accounts` 列表按账号填写 `id`、`aitoearn_api_key`、`platform`、`browser_profile` 和 `fan_count`。平台支持 `douyin`、`xiaohongshu`、`bilibili`。暂不用的账号设为 `enabled: false`。
+- [设置模板](config/settings.example.yaml)中的 `aitoearn.base_url` 应填 API 根地址，桥接程序会追加 `/unified/mcp`。`task_filter.platforms` 为空时不限平台，仍要有可用账号。
+- `ai.enabled` 开启且配置有效密钥后，评论任务可能向所选模型发送任务上下文并消耗额度。关闭、未配置或调用失败时可能返回本地备选文案。看到建议不代表模型调用成功。
+- [配置加载器](src/config_loader.py) 在私有 YAML 缺失时读取同名示例。示例中的占位密钥不会拉到真实任务。审核和面板无需下载 Chromium 或登录社交账号。
+
+## 保留审核进度
+
+**刷新会重新生成整个队列。** 当前实现不会合并原来的人工状态和备注。即使拉取失败，也可能写出空队列。保留进度时先备份 `data/task_queue.json`，或用独立目录查看新一批候选任务。
 
 ```bash
-cp config/accounts.example.yaml config/accounts.yaml
-cp config/settings.example.yaml config/settings.yaml
+python -m src.main --review --page-size 50 --output-dir ./data/preview
+open data/preview/task_queue.html
 ```
 
-编辑 `config/accounts.yaml`：
+`open` 适用于 macOS，其他系统可直接打开 HTML。相对路径从仓库根目录解析。每个不同的可用 API Key 只请求市场第一页，`--page-size` 默认 30，筛选后条数可能更少。
 
-- 每个 AiToEarn 账号填写 API Key
-- `platform` 填 `douyin` / `xiaohongshu` / `bilibili`
-- `browser_profile` 用于保存对应平台账号的浏览器会话
-- `daily_limit` 用于本地限制每日处理数量
+| 文件 | 用途 |
+| --- | --- |
+| `data/task_queue.json` | 默认队列，顶层为数组。每项含任务、平台、目标链接、建议账号、动作、评论、状态、备注和生成时间等。面板固定读写这个路径 |
+| `data/task_queue.html` | 生成队列时的静态快照。面板改状态和备注只更新 JSON，已生成的 HTML 不会同步变化 |
+| `data/account_state.json` | 自动执行原型的本地完成计数。人工标记「已处理」不会计入该文件，也不会提交到平台 |
 
-编辑 `config/settings.yaml`：
+面板可按平台、状态、标题、任务 ID 和建议评论筛选。多账号有同一任务 ID 时，状态与备注接口只更新第一个匹配项。请核对建议账号及粉丝条件，尤其是同平台多账号、粉丝门槛无法解析或缺少目标链接时。遇到空队列先看配置、筛选条件及脱敏日志。
 
-- `aitoearn.base_url` 中国版用 `https://aitoearn.cn/api`
-- `ai.api_key` 填写你的 LLM Key，可使用 OpenAI 兼容接口
-- `task_filter.platforms` 可限制平台，例如 `[xiaohongshu, bilibili]`
+## 自动执行原型与限制
 
-### 3. 生成半自动审核队列，推荐
+仅在明确要使用原型时安装浏览器 `python -m playwright install chromium`，并用 `python -m src.login_helper --account <账号ID>` 为对应账号建立独立会话。账号 ID 必须存在且启用。
 
-```bash
-source .venv/bin/activate
-python -m src.main --review
-```
+`python -m src.main --once` 运行一轮，`python -m src.main` 持续轮询。[调度器](src/scheduler.py) 会先尝试接单再解析目标链接，浏览器失败或没有链接时任务也可能已经接下。重试前先核对平台记录。`daily_limit` 依据本地成功计数判断，不能保证限制真实接单总数。项目没有完整的证明提交、收益查询或提现流程。不要用于刷量、虚假互动或规避平台规则。
 
-生成结果：
+## 维护与隐私
 
-```text
-data/task_queue.json
-data/task_queue.html
-```
-
-打开 HTML 看板：
-
-```bash
-open data/task_queue.html
-```
-
-或者指定任务数量和输出目录：
-
-```bash
-python -m src.main --review --page-size 50 --output-dir ./data
-```
-
-HTML 看板包含：
-
-- 任务 ID
-- 平台
-- 建议账号
-- 任务标题
-- 推断动作
-- AI 评论建议
-- 目标链接
-- 人工审核状态
-
-请人工确认任务要求、平台规则、账号授权和评论内容后再手动操作。
-
-### 4. 首次登录，自动执行原型才需要
-
-如果你要测试 Playwright 自动执行原型，每个账号需要先执行一次：
-
-```bash
-source .venv/bin/activate
-python -m src.login_helper --account douyin_01
-python -m src.login_helper --account xhs_01
-```
-
-浏览器弹出后手动登录，回到终端按 Enter。
-
-### 5. 自动执行原型，不推荐生产使用
-
-```bash
-# 跑一轮测试：拉任务 → 接单 → 尝试执行
-python -m src.main --once
-
-# 持续轮询调度
-python -m src.main
-```
-
-注意：自动执行原型仅做技术验证，页面选择器较粗糙，不保证真实完成任务，也没有完整的证明提交、审核、提现闭环。
-
-## 命令说明
-
-| 命令 | 说明 |
-|------|------|
-| `python -m src.main --review` | 推荐：生成半自动人工审核队列，不接单、不发布 |
-| `python -m src.main --review --page-size 50` | 拉取更多候选任务并生成看板 |
-| `python -m src.login_helper --account <id>` | 首次登录保存浏览器会话 |
-| `python -m src.main --once` | 自动执行原型：执行一轮，可能接单和浏览器互动 |
-| `python -m src.main` | 自动执行原型：持续轮询调度 |
-
-## 输出文件
-
-### `data/task_queue.json`
-
-机器可读的任务队列，示例字段：
-
-```json
-{
-  "task_id": "xxx",
-  "title": "任务标题",
-  "platform": "xiaohongshu",
-  "target_url": "https://...",
-  "actions": ["comment", "like"],
-  "suggested_comment": "写得很实用",
-  "account_id": "xhs_01",
-  "status": "待人工审核"
-}
-```
-
-### `data/task_queue.html`
-
-人工审核看板，可直接用浏览器打开。
-
-## 注意事项
-
-1. 不要把 `accounts.yaml` / `settings.yaml` 提交到 Git。
-2. `profiles/` 目录含浏览器 Cookie，勿泄露。
-3. 推荐优先使用 `--review` 半自动模式。
-4. 自动批量互动可能违反平台规则，请不要用于刷量、虚假互动或规避风控。
-5. 当前项目没有实现提现、收益查询、任务证明上传等完整闭环。
-6. 部分任务可能缺少 `target_url`，需要到 AiToEarn 后台人工确认。
-7. 社媒平台页面结构会变化，自动执行原型的选择器可能失效。
-
-## 目录结构
-
-```text
-auto-earn-bot/
-├── bridge/              # Node MCP 桥接（调用 AiToEarn 官方接口）
-├── config/              # 账号与全局配置
-├── data/                # 审核队列输出目录
-├── profiles/            # 浏览器会话（自动生成）
-├── src/
-│   ├── main.py          # 入口
-│   ├── scheduler.py     # 调度与审核队列生成
-│   ├── aitoearn_client.py
-│   ├── browser_executor.py
-│   ├── comment_ai.py
-│   └── login_helper.py
-└── requirements.txt
-```
-
-## License
-
-MIT
-
-## 个人本地 Web 面板
-
-如果只是个人使用，可以启动一个本地 Web 面板：
-
-```bash
-source .venv/bin/activate
-pip install -r requirements.txt
-python -m src.web_app
-```
-
-然后访问：
-
-```text
-http://127.0.0.1:8000
-```
-
-面板功能：
-
-- 查看 `data/task_queue.json` 中的任务；
-- 点击「刷新任务」重新拉取任务并生成评论建议；
-- 按平台、状态、关键词筛选；
-- 一键复制 AI 评论建议；
-- 一键打开目标链接；
-- 标记任务状态：待人工审核 / 已处理 / 跳过；
-- 保存个人备注。
-
-数据仍然保存在本地 JSON 文件：
-
-```text
-data/task_queue.json
-```
-
-这个面板只监听本机地址 `127.0.0.1:8000`，不需要部署，不需要登录系统。
+- [CLI](src/main.py) → [调度器](src/scheduler.py) → [Python 客户端](src/aitoearn_client.py) → [Node MCP 桥](bridge/mcp_bridge.mjs)。[任务解析](src/task_parser.py)、[账号状态](src/account_manager.py) 和 [评论生成](src/comment_ai.py) 分开维护。
+- [面板](src/web_app.py) 使用 [Jinja 模板](templates/index.html) 和 [样式](static/style.css)。它没有登录保护，保持回环监听，不要对公网开放。
+- 私有 YAML、`.env`、浏览器会话、队列和日志只留本机。队列含账号标识和密钥后缀，桥接进程参数含密钥，排障时勿分享完整命令行或原始输出。
+- 开发约定见 [AGENTS.md](AGENTS.md)。许可证见 [LICENSE](LICENSE)。
