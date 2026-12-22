@@ -1,41 +1,32 @@
-# Auto Earn Bot 开发指南
+# Auto Earn Bot · 个人审核工具
 
-以[人工审核流程](README.md)为主。先运行 `git status --short --branch`，保留已有改动。集成前核对远端分支。只提交任务相关文件，推送需获授权。
+以[人工审核流程](README.md)为主。默认中文、结论先行。先看 `git status --short --branch`，保留已有改动。已有授权不重复询问。常规实现自行决定，优先复用现有模块，避免无关重构。仓库小，直接按下表定位。
 
-## 文档、配置与数据
-
-- 使用说明、模式和输出字段维护在 [README](README.md)。共享配置示例在 [账号模板](config/accounts.example.yaml) 与 [设置模板](config/settings.example.yaml)，加载逻辑在 [config_loader.py](src/config_loader.py)。
-- 本项目没有数据库或 SQL 迁移链。队列以 `data/task_queue.json` 为准，`data/task_queue.html` 是生成的独立看板。改字段时兼容已有队列，保留人工备注和状态。
-- **个人项目默认不跑本地测试。** 仓库没有自动部署的公网服务。仅改文档核对远端提交即可。需要在线验收时，按授权核对实际运行环境和平台返回，优先只读。不要为验证开放无鉴权面板、启动自动轮询或真实接单。
-
-## 先分清执行模式
+## 先确认操作影响
 
 | 入口 | 实际影响 |
 | --- | --- |
-| `python -m src.main --help` | 只解析帮助，适合离线检查 |
-| `python -m src.main --review`、面板「刷新任务」 | 联网拉取任务，按配置调用评论模型，重写队列。不得接单、发帖或触发浏览器互动 |
-| `python -m src.main --once` | 运行一轮自动调度，可能真实接单和互动 |
-| `python -m src.main` | 持续自动调度，无参数会反复执行 |
+| `python -m src.main --help` | 只解析帮助 |
+| `python -m src.main --review`、面板「刷新任务」 | 联网读市场与详情，按配置调用评论模型，重写队列。保持不接单、不发布、不触发浏览器互动 |
+| `python -m src.main --once` | 一轮自动调度，可能在取得目标链接前已经接单 |
+| `python -m src.main` | 持续自动调度，禁止当作普通启动或试运行 |
 
-- 需要离线排查时使用模拟账号、任务和模型返回。真实拉取、模型调用、登录、接单和发布均按授权范围执行，生成建议不代表同意发布。
-- 默认输出 `data/task_queue.json` 和 `data/task_queue.html`。刷新可能覆盖人工状态与备注，测试用临时目录。CLI 可用 `--output-dir`，面板固定读写 `data/`。
-- 无登录保护的面板仅监听 `127.0.0.1:8000`。真实账号、密钥和浏览器会话只留在本机。共享配置改动写入 `config/*.example.yaml`，勿提交私有 YAML、`.env`、`profiles/`、`logs/` 或 `data/`。
+真实拉取、付费模型、登录、接单和发布分别按授权执行。建议文案不代表发布许可。自动调度中断后先核对平台记录和本地计数，禁止盲目重试。
 
-## 按改动找代码
+## 按症状追查
 
-- 调度入口在 [main.py](src/main.py) 和 [scheduler.py](src/scheduler.py)。审核走 `collect_review_queue`。任务解析、账号匹配、评论建议分别见 `src/task_parser.py`、`src/account_manager.py`、`src/comment_ai.py`。
-- [Python 客户端](src/aitoearn_client.py) 通过子进程调用 [Node MCP 桥](bridge/mcp_bridge.mjs)。成功时 stdout 只输出一个 JSON 对象，保留 `ok/result` 结构。失败时检查非零退出码和 stderr，避免输出完整参数、密钥或原始响应。
-- [FastAPI 面板](src/web_app.py) 使用 [Jinja 模板](templates/index.html) 和 [样式](static/style.css)。独立 HTML 看板由调度器生成。改队列字段时核对两处展示以及状态、备注的读写。外部任务文本需转义，链接按不可信输入处理。
+| 现象 | 核对顺序 |
+| --- | --- |
+| 队列为空或数量不对 | [配置加载](src/config_loader.py)是否回退到示例 → [账号](src/account_manager.py)是否启用及达到限额 → [任务解析](src/task_parser.py)与平台、粉丝过滤 → [调度器](src/scheduler.py)是否捕获异常后仍写空队列 |
+| 拉取失败 | [Python 客户端](src/aitoearn_client.py) → [Node MCP 桥](bridge/mcp_bridge.mjs)。成功时 stdout 只含一个 `ok/result` JSON，失败结合退出码和脱敏错误排查。禁止转贴进程参数、密钥或完整响应 |
+| 建议异常 | 查 [评论生成](src/comment_ai.py) 的模型开关与本地回退。出现文案不能证明模型成功 |
+| 状态或备注丢失 | 核对任务 ID、账号和输出目录。[面板](src/web_app.py)只更新默认 JSON，[模板](templates/index.html)与调度器生成的静态 HTML 分开维护。外部文本需转义，链接按不可信输入处理 |
 
-## 可选离线排查（仅明确要求时）
+- 无 SQL。默认 `data/task_queue.json` 为队列，`data/task_queue.html` 是生成时快照。刷新会覆盖人工状态与备注。另存预览用 CLI 的 `--output-dir`，不要覆盖现有队列。
+- 面板无登录保护，只监听 `127.0.0.1:8000`。共享配置仅改[账号示例](config/accounts.example.yaml)和[设置示例](config/settings.example.yaml)。私有 YAML、`.env`、`profiles/`、`logs/` 和 `data/` 留在本机。
 
-在仓库根目录使用项目虚拟环境。首次准备依赖见 [README](README.md)、[Python 依赖](requirements.txt) 和 [桥接依赖](bridge/package.json)。
+## 交付
 
-```bash
-.venv/bin/python -m compileall -q src
-.venv/bin/python -B -m src.main --help
-node --check bridge/mcp_bridge.mjs
-git diff --check
-```
+默认不跑本地测试。仅明确要求离线排查时用项目虚拟环境和模拟账号、MCP、模型及浏览器，验证审核路径没有接单或互动。没有自动部署的公网服务，不为验证打开公网或接单。
 
-以上只验证语法和入口。改审核逻辑时模拟 MCP、评论模型和浏览器，覆盖空队列、任务过滤与失败分支，断言没有接单或互动。检查输出内容，调度器可能捕获异常后仍写出空队列。报告中区分离线检查与真实平台执行。
+遇到异常先查根因与同类调用。长任务记录基线、进度、脱敏证据和下一步，恢复时先核对状态。获准推送时先 fetch，确认 `origin/main`，只提交任务文件，推送后比对完整 SHA。报告改动、真实平台操作和未测项。
